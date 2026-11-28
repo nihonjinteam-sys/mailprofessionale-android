@@ -1,0 +1,15 @@
+# Fine riga LF obbligatoria: questi file girano in CI su Linux.
+# Uno script bash con CRLF si rompe (shebang/parsing) sul runner.
+*.sh    text eol=lf
+*.py    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.env   text eol=lf
+*.md    text eol=lf
+*.xml   text eol=lf
+
+# File binari: nessuna conversione
+*.png   binary
+*.ttf   binary
+*.ico   binary
+*.jpg   binary

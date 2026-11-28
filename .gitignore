@@ -1,0 +1,20 @@
+# checkout upstream generato dallo script (NON va committato: si ricrea sempre)
+/branding/build/
+upstream/
+
+# chiavi di firma: MAI nel repo
+*.keystore
+*.jks
+*.p12
+keystore*.properties
+key.properties
+
+# output build
+*.apk
+*.aab
+.gradle/
+build/
+
+# sistema
+.DS_Store
+Thumbs.db

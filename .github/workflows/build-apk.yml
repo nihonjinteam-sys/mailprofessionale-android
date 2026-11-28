@@ -1,0 +1,90 @@
+# Build riproducibile dell'APK brandizzato MailProfessionale Cloud.
+#
+# Cosa fa:
+#   1. clona nextcloud/android al tag fissato (branding/upstream.env)
+#   2. applica il branding (branding/apply-branding.sh)
+#   3. costruisce l'APK del flavor 'generic' (senza Google Play Services)
+#   4. firma la release con il keystore (se i secret sono presenti) e la
+#      pubblica come artifact scaricabile
+#
+# La "sorgente modificata" ai fini AGPL = questo repo (overlay) + il tag
+# upstream fissato: chiunque puo' riprodurre esattamente la build.
+name: build-apk
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Tipo di build"
+        type: choice
+        default: "debug"
+        options: ["debug", "release"]
+  push:
+    branches: ["main"]
+    paths: ["branding/**", ".github/workflows/build-apk.yml"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repo branding
+        uses: actions/checkout@v4
+
+      - name: JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Applica il branding su upstream
+        run: |
+          chmod +x branding/apply-branding.sh
+          ./branding/apply-branding.sh "${GITHUB_WORKSPACE}/upstream"
+
+      - name: Build APK (generic)
+        working-directory: upstream
+        run: |
+          chmod +x gradlew
+          BT="${{ github.event.inputs.build_type || 'debug' }}"
+          if [ "$BT" = "release" ]; then
+            ./gradlew --no-daemon assembleGenericRelease
+          else
+            ./gradlew --no-daemon assembleGenericDebug
+          fi
+
+      - name: Firma la release (solo se build=release e secret presenti)
+        id: sign
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'release' && secrets.KEYSTORE_B64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/mp.keystore"
+          BT_DIR=upstream/app/build/outputs/apk/generic/release
+          UNSIGNED=$(ls "$BT_DIR"/*.apk | head -1)
+          BUILD_TOOLS=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/mp.keystore" \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "pass:$KEY_PASSWORD" \
+            --out "$BT_DIR/MailProfessionaleCloud-release-signed.apk" \
+            "$RUNNER_TEMP/aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$BT_DIR/MailProfessionaleCloud-release-signed.apk"
+
+      - name: Pubblica l'APK come artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MailProfessionaleCloud-apk
+          path: |
+            upstream/app/build/outputs/apk/generic/**/*.apk
+          if-no-files-found: error
+          retention-days: 30
