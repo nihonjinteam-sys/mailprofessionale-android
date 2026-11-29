@@ -43,6 +43,13 @@ jobs:
 
       - name: Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # Di default l'action prova a installare il pacchetto legacy 'tools',
+          # rimosso dal repository SDK -> "Failed to find package 'tools'" ed
+          # esce con errore. Installiamo solo platform-tools; la platform
+          # (android-37) e i build-tools li scarica in automatico l'Android
+          # Gradle Plugin durante la build (le licenze sono gia' accettate).
+          packages: "platform-tools"
 
       - name: Applica il branding su upstream
         run: |
