@@ -4,8 +4,9 @@
 #   1. clona nextcloud/android al tag fissato (branding/upstream.env)
 #   2. applica il branding (branding/apply-branding.sh)
 #   3. costruisce l'APK del flavor 'generic' (senza Google Play Services)
-#   4. firma la release con il keystore (se i secret sono presenti) e la
-#      pubblica come artifact scaricabile
+#   4. firma la release con il keystore (se i secret sono presenti), la pubblica
+#      come artifact e, per le build 'release', crea una GitHub Release con
+#      l'APK firmato a un URL stabile (.../releases/latest/download/...)
 #
 # La "sorgente modificata" ai fini AGPL = questo repo (overlay) + il tag
 # upstream fissato: chiunque puo' riprodurre esattamente la build.
@@ -27,6 +28,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write # necessario per creare la GitHub Release
     # 'secrets' non e' utilizzabile dentro un 'if:' di step: ne derivo qui la
     # presenza come variabile d'ambiente (env E' leggibile nell'if di step).
     env:
@@ -99,3 +102,21 @@ jobs:
             upstream/app/build/outputs/apk/generic/**/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Pubblica GitHub Release (solo release firmata)
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'release' && env.HAS_KEYSTORE == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          SIGNED="upstream/app/build/outputs/apk/generic/release/MailProfessionaleCloud-release-signed.apk"
+          # nome stabile dell'asset -> URL fisso /releases/latest/download/MailProfessionaleCloud.apk
+          cp "$SIGNED" MailProfessionaleCloud.apk
+          TAG="v$(date +%Y.%m.%d)-${{ github.run_number }}"
+          gh release create "$TAG" MailProfessionaleCloud.apk \
+            --repo "${{ github.repository }}" \
+            --title "MailProfessionale Cloud $TAG" \
+            --notes "APK firmato (release). Build #${{ github.run_number }} del $(date +%Y-%m-%d)." \
+            --latest
+          echo "Release pubblicata: $TAG"
+          echo "URL stabile: https://github.com/${{ github.repository }}/releases/latest/download/MailProfessionaleCloud.apk"
