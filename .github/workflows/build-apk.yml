@@ -27,6 +27,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # 'secrets' non e' utilizzabile dentro un 'if:' di step: ne derivo qui la
+    # presenza come variabile d'ambiente (env E' leggibile nell'if di step).
+    env:
+      HAS_KEYSTORE: ${{ secrets.KEYSTORE_B64 != '' }}
     steps:
       - name: Checkout repo branding
         uses: actions/checkout@v4
@@ -58,7 +62,7 @@ jobs:
 
       - name: Firma la release (solo se build=release e secret presenti)
         id: sign
-        if: ${{ (github.event.inputs.build_type || 'debug') == 'release' && secrets.KEYSTORE_B64 != '' }}
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'release' && env.HAS_KEYSTORE == 'true' }}
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
