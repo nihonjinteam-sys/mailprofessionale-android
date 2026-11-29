@@ -7,6 +7,9 @@ nextcloud/android (al tag fissato in upstream.env).
 Modifica, in modo mirato e per NOME della risorsa (robusto tra versioni):
   - app/src/main/res/values/setup.xml   (il file centrale di branding)
   - app/build.gradle.kts                (applicationId del flavor 'generic')
+  - app/src/main/AndroidManifest.xml    (aggiunge lo schema nc:// accanto al nostro,
+                                         cosi' l'app apre ANCHE il QR/login-flow nativo
+                                         di Nextcloud, che usa sempre nc://)
 
 Uso:  python patch-resources.py <checkout_dir> <config.env>
 """
@@ -140,6 +143,37 @@ def patch_build_gradle(path, cfg):
     print("  build.gradle.kts: applicationId 'generic' ->", cfg["APPLICATION_ID"])
     return True
 
+def patch_manifest(path):
+    """Aggiunge <data android:scheme="nc" /> all'intent-filter di login
+    (quello che usa @string/login_data_own_scheme), senza rimuovere il nostro
+    schema. Cosi' l'app risponde SIA a mailprofessionale:// (QR del pannello) SIA
+    a nc:// (QR 'Scan to log in' e login-flow nativi di Nextcloud, hardcodati a nc)."""
+    with open(path, encoding="utf-8") as fh:
+        xml = fh.read()
+
+    if re.search(r'android:scheme="nc"', xml):
+        print("  AndroidManifest.xml: schema nc:// gia' presente")
+        return True
+
+    # Trova ogni <data ... android:scheme="@string/login_data_own_scheme" ... />
+    # (anche su piu' righe) e inserisce subito dopo un <data android:scheme="nc" />.
+    pat = re.compile(
+        r'(<data\b[^>]*android:scheme="@string/login_data_own_scheme"[^>]*/>)'
+    )
+    new, n = pat.subn(
+        lambda m: m.group(1) + '\n                <data android:host="login" android:scheme="nc" />',
+        xml,
+    )
+    if n == 0:
+        print("  ATTENZIONE: intent-filter di login (login_data_own_scheme) non "
+              "trovato nel manifest: schema nc:// NON aggiunto (upstream cambiato?)")
+        return False
+
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(new)
+    print("  AndroidManifest.xml: aggiunto schema nc:// (x%d) accanto a mailprofessionale://" % n)
+    return True
+
 def main():
     if len(sys.argv) != 3:
         print("Uso: python patch-resources.py <checkout_dir> <config.env>")
@@ -149,7 +183,8 @@ def main():
 
     setup = os.path.join(checkout, "app", "src", "main", "res", "values", "setup.xml")
     gradle = os.path.join(checkout, "app", "build.gradle.kts")
-    for p in (setup, gradle):
+    manifest = os.path.join(checkout, "app", "src", "main", "AndroidManifest.xml")
+    for p in (setup, gradle, manifest):
         if not os.path.isfile(p):
             print("ERRORE: file non trovato:", p)
             sys.exit(1)
@@ -157,7 +192,8 @@ def main():
     print("Patch risorse:")
     ok1 = patch_setup_xml(setup, cfg)
     ok2 = patch_build_gradle(gradle, cfg)
-    if not (ok1 and ok2):
+    ok3 = patch_manifest(manifest)
+    if not (ok1 and ok2 and ok3):
         print("Patch completata con avvisi: controlla sopra.")
         sys.exit(3)
     print("Patch risorse completata.")
