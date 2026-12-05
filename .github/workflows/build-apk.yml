@@ -7,6 +7,8 @@
 #   4. firma la release con il keystore (se i secret sono presenti), la pubblica
 #      come artifact e, per le build 'release', crea una GitHub Release con
 #      l'APK firmato a un URL stabile (.../releases/latest/download/...)
+#   5. per le build 'release' genera anche l'AAB (Android App Bundle) firmato,
+#      il formato richiesto da Google Play, come artifact 'MailProfessionaleCloud-aab'
 #
 # La "sorgente modificata" ai fini AGPL = questo repo (overlay) + il tag
 # upstream fissato: chiunque puo' riprodurre esattamente la build.
@@ -93,6 +95,41 @@ jobs:
             --out "$BT_DIR/MailProfessionaleCloud-release-signed.apk" \
             "$RUNNER_TEMP/aligned.apk"
           "$BUILD_TOOLS/apksigner" verify --verbose "$BT_DIR/MailProfessionaleCloud-release-signed.apk"
+
+      - name: Build AAB firmato per Play Store (solo release + secret)
+        id: aab
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'release' && env.HAS_KEYSTORE == 'true' }}
+        working-directory: upstream
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          # L'AAB (Android App Bundle) e' il formato richiesto da Google Play.
+          # apksigner NON firma gli .aab: si usa la firma iniettata in Gradle
+          # (riconosciuta dall'Android Gradle Plugin) con la STESSA keystore.
+          # L'AAB va firmato con la "chiave di UPLOAD"; Play lo ri-firma poi con
+          # la chiave di app signing (Play App Signing) gestita da Google.
+          # Il keystore e' gia' stato scritto in $RUNNER_TEMP/mp.keystore dallo
+          # step precedente di firma APK.
+          ./gradlew --no-daemon bundleGenericRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/mp.keystore" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          AAB=$(ls app/build/outputs/bundle/genericRelease/*.aab | head -1)
+          cp "$AAB" "$GITHUB_WORKSPACE/MailProfessionaleCloud-release.aab"
+          echo "AAB firmato: $GITHUB_WORKSPACE/MailProfessionaleCloud-release.aab"
+
+      - name: Pubblica l'AAB come artifact (Play Store)
+        if: ${{ (github.event.inputs.build_type || 'debug') == 'release' && env.HAS_KEYSTORE == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: MailProfessionaleCloud-aab
+          path: MailProfessionaleCloud-release.aab
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Pubblica l'APK come artifact
         uses: actions/upload-artifact@v4
