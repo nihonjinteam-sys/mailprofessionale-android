@@ -60,9 +60,13 @@ cp -r "$OVERLAY/." "$CHECKOUT/"
 
 # Rimuovo i file upstream che andrebbero in conflitto con i nostri
 #  - logo.xml  -> sostituito da drawable-nodpi/logo.png (stesso nome risorsa "logo")
+#  - nextcloud_logo.xml -> logo nell'header del menu laterale; sostituito da
+#                          drawable-nodpi/nextcloud_logo.png. E' marchio Nextcloud:
+#                          DEVE sparire (glob drawable* per prendere anche -night ecc.)
 #  - ic_launcher_foreground.xml -> sostituito dai PNG per densita'
 #  - il logo upstream e' sotto licenza marchio Nextcloud: DEVE sparire
 rm -f "$CHECKOUT/app/src/main/res/drawable/logo.xml"
+rm -f "$CHECKOUT"/app/src/main/res/drawable*/nextcloud_logo.xml
 rm -f "$CHECKOUT/app/src/main/res/drawable/ic_launcher_foreground.xml"
 
 # 4) Fatto ------------------------------------------------------------------

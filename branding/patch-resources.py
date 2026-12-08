@@ -6,7 +6,8 @@ nextcloud/android (al tag fissato in upstream.env).
 
 Modifica, in modo mirato e per NOME della risorsa (robusto tra versioni):
   - app/src/main/res/values/setup.xml   (il file centrale di branding)
-  - app/build.gradle.kts                (applicationId del flavor 'generic')
+  - app/build.gradle.kts                (applicationId del flavor 'generic' +
+                                         versionBuild, da config.env VERSION_BUILD)
   - app/src/main/AndroidManifest.xml    (aggiunge lo schema nc:// accanto al nostro,
                                          cosi' l'app apre ANCHE il QR/login-flow nativo
                                          di Nextcloud, che usa sempre nc://)
@@ -143,6 +144,27 @@ def patch_build_gradle(path, cfg):
     print("  build.gradle.kts: applicationId 'generic' ->", cfg["APPLICATION_ID"])
     return True
 
+def patch_version_build(path, cfg):
+    """Sovrascrive 'val versionBuild = N' in build.gradle.kts col valore
+    VERSION_BUILD da config.env, cosi' da poter ripubblicare una nuova build
+    con versionCode piu' alto senza aspettare un nuovo tag upstream.
+    Se VERSION_BUILD non e' impostato, lascia invariato il valore upstream."""
+    vb = cfg.get("VERSION_BUILD", "").strip()
+    if not vb:
+        print("  build.gradle.kts: VERSION_BUILD non impostato, versionBuild upstream invariato")
+        return True
+    with open(path, encoding="utf-8") as fh:
+        txt = fh.read()
+    pat = re.compile(r'(\bval\s+versionBuild\s*=\s*)\d+')
+    new, n = pat.subn(lambda m: m.group(1) + vb, txt, count=1)
+    if n != 1:
+        print("  ATTENZIONE: 'val versionBuild = N' non trovato (n=%d) (upstream cambiato?)" % n)
+        return False
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(new)
+    print("  build.gradle.kts: versionBuild ->", vb)
+    return True
+
 def patch_manifest(path):
     """Aggiunge <data android:scheme="nc" /> all'intent-filter di login
     (quello che usa @string/login_data_own_scheme), senza rimuovere il nostro
@@ -192,8 +214,9 @@ def main():
     print("Patch risorse:")
     ok1 = patch_setup_xml(setup, cfg)
     ok2 = patch_build_gradle(gradle, cfg)
+    ok2b = patch_version_build(gradle, cfg)
     ok3 = patch_manifest(manifest)
-    if not (ok1 and ok2 and ok3):
+    if not (ok1 and ok2 and ok2b and ok3):
         print("Patch completata con avvisi: controlla sopra.")
         sys.exit(3)
     print("Patch risorse completata.")
